@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>L-ZA Dex Tracker (Data Alignment Fixed)</title>
+    <style>
+        :root { --za-cyan: #00f2ff; --male-blue: #3b82f6; --female-pink: #ff69b4; --bg: #050608; --slot: #12141a; --card-border: #2a2f3a; }
+        body, html { background: var(--bg); color: white; font-family: 'Segoe UI', sans-serif; margin: 0; padding: 0; }
+        .counter { position: fixed; top: 20px; left: 20px; color: var(--za-cyan); background: rgba(0,0,0,0.9); padding: 15px; border-radius: 8px; border: 2px solid var(--za-cyan); font-size: 16px; z-index: 1000; font-weight: bold; }
+        .controls { position: fixed; bottom: 20px; right: 20px; display: flex; gap: 10px; z-index: 1000; }
+        .side-btn { background: rgba(0,242,255,0.1); border: 1px solid var(--za-cyan); color: var(--za-cyan); padding: 12px 20px; cursor: pointer; border-radius: 8px; font-weight: bold; }
+        .scroll-wrapper { display: flex; flex-direction: column; align-items: center; padding: 60px 0; gap: 50px; }
+        .box-unit { width: 840px; display: flex; flex-direction: column; align-items: center; }
+        .box-title { font-size: 18px; color: var(--za-cyan); margin-bottom: 15px; letter-spacing: 2px; }
+        .grid { display: grid; grid-template-columns: repeat(6, 125px); gap: 12px; background: #0f1218; padding: 25px; border-radius: 20px; border: 1px solid #222; }
+        .slot { background: var(--slot); border: 1px solid var(--card-border); border-radius: 12px; height: 140px; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; position: relative; transition: 0.2s; }
+        .slot.caught { border-color: var(--za-cyan); background: #1a2a35; }
+        .pkmn-img { width: 75px; height: 75px; filter: grayscale(1) brightness(0.3); opacity: 0.3; }
+        .slot.caught .pkmn-img { filter: grayscale(0) brightness(1); opacity: 1; }
+        .info { font-size: 10px; color: #555; margin-top: 5px; text-align: center; line-height: 1.2; }
+        .slot.caught .info { color: #aaa; }
+        .tag { position: absolute; top: 8px; right: 10px; font-size: 14px; font-weight: bold; }
+        .tag-m { color: var(--male-blue); }
+        .tag-f { color: var(--female-pink); }
+        .form-name { font-size: 9px; color: var(--za-cyan); font-weight: bold; margin-top: 2px; }
+    </style>
+</head>
+<body>
+
+    <div class="counter" id="slotCounter">Loading...</div>
+    <div id="scrollWrapper" class="scroll-wrapper"></div>
+
+    <script>
+        const imgPath = "Pokemon Icons/";
+        const BOX_SIZE = 30;
+
+        // [이미지 번호 매핑] 유저님이 주신 파일명 기준
+        const imageIdMap = {
+            "Furfrou": "0701", "Phantump": "0702", "Trevenant": "0703",
+            "Litleo": "0704", "Pyroar": "0705", "Scatterbug": "0706", "Spewpa": "0707", "Vivillon": "0708",
+            "Skrelp": "0709", "Dragalge": "0710", "Bunnelby": "0711", "Diggersby": "0712",
+            "Flabébé": "0713", "Floette": "0714", "Florges": "0715", "Noibat": "0716", "Noivern": "0717",
+            "Fennekin": "0718", "Braixen": "0719", "Delphox": "0720",
+            "Chespin": "0721", "Quilladin": "0722", "Chesnaught": "0723",
+            "Froakie": "0724", "Frogadier": "0725", "Greninja": "0726",
+            "Inkay": "0727", "Malamar": "0728", "Skiddo": "0729", "Gogoat": "0730", "Pangoro": "0731",
+            "Helioptile": "0732", "Heliolisk": "0733", "Espurr": "0734", "Meowstic": "0735",
+            "Pumpkaboo": "0736", "Gourgeist": "0737", "Tyrunt": "0738", "Tyrantrum": "0739",
+            "Amaura": "0740", "Aurorus": "0741", "Dedenne": "0742", "Swirlix": "0743", "Slurpuff": "0744",
+            "Honedge": "0745", "Doublade": "0746", "Aegislash": "0747", "Binacle": "0748", "Barbaracle": "0749",
+            "Bergmite": "0750", "Avalugg": "0751", "Pancham": "0752", "Fletchling": "0753", "Fletchinder": "0754", "Talonflame": "0755",
+            "Clauncher": "0756", "Clawitzer": "0757", "Spritzee": "0758", "Aromatisse": "0759", "Klefki": "0760",
+            "Hawlucha": "0761", "Goomy": "0762", "Sliggoo": "0763", "Goodra": "0764", "Carbink": "0765", "Sylveon": "0766",
+            "Xerneas": "0767", "Yveltal": "0768", "Zygarde": "0770", "Diancie": "0772", "Volcanion": "0773", "Hoopa": "0774",
+            "Mimikyu": "0819", "Sandygast": "0822", "Palossand": "0823", "Drampa": "0856"
+        };
+
+        const genders = ["0003","0025","0026","0041","0042","0065","0123","0129","0130","0133","0154","0208","0212","0214","0229","0255","0256","0257","0307","0308","0315","0316","0317","0322","0323","0350","0396","0397","0398","0407","0443","0444","0445","0449","0450","0459","0460","0668","0678","0876"];
+
+        const forms = {
+            "0676": [ // Furfrou
+                {f:"11", s:"Heart"}, {f:"12", s:"Star"}, {f:"13", s:"Diamond"}, {f:"14", s:"Debutante"}, 
+                {f:"15", s:"Matron"}, {f:"16", s:"Dandy"}, {f:"17", s:"La Reine"}, {f:"18", s:"Kabuki"}, {f:"19", s:"Pharaoh"}
+            ],
+            "0666": [{f:"15", s:"High Plains"}], // 비비용 (유저 요청: 한 마리 줄임)
+            "0669": [{f:"00", s:"Red"}, {f:"11", s:"Yellow"}, {f:"12", s:"Orange"}, {f:"13", s:"Blue"}, {f:"14", s:"White"}], // Flabbe
+            "0670": [{f:"00", s:"Red"}, {f:"11", s:"Yellow"}, {f:"12", s:"Orange"}, {f:"13", s:"Blue"}, {f:"14", s:"White"}, {f:"05", s:"Eternal"}], // Floette (+Eternal)
+            "0671": [{f:"00", s:"Red"}, {f:"11", s:"Yellow"}, {f:"12", s:"Orange"}, {f:"13", s:"Blue"}, {f:"14", s:"White"}] // Florges
+        };
+
+        // 데이터 정렬 수정: L_RAW와 names의 순서를 1:1로 정확히 맞춤
+        const RAW_DATA = [
+            {id:"0152", name:"Chikorita"}, {id:"0153", name:"Bayleef"}, {id:"0154", name:"Meganium"},
+            {id:"0498", name:"Tepig"}, {id:"0499", name:"Pignite"}, {id:"0500", name:"Emboar"},
+            {id:"0158", name:"Totodile"}, {id:"0159", name:"Croconaw"}, {id:"0160", name:"Feraligatr"},
+            {id:"0661", name:"Fletchling"}, {id:"0662", name:"Fletchinder"}, {id:"0663", name:"Talonflame"},
+            {id:"0659", name:"Bunnelby"}, {id:"0660", name:"Diggersby"}, {id:"0664", name:"Scatterbug"},
+            {id:"0665", name:"Spewpa"}, {id:"0666", name:"Vivillon"}, {id:"0013", name:"Weedle"},
+            {id:"0014", name:"Kakuna"}, {id:"0015", name:"Beedrill"}, {id:"0016", name:"Pidgey"},
+            {id:"0017", name:"Pidgeotto"}, {id:"0018", name:"Pidgeot"}, {id:"0179", name:"Mareep"},
+            {id:"0180", name:"Flaaffy"}, {id:"0181", name:"Ampharos"}, {id:"0504", name:"Patrat"},
+            {id:"0505", name:"Watchog"}, {id:"0406", name:"Budew"}, {id:"0315", name:"Roselia"},
+            {id:"0407", name:"Roserade"}, {id:"0129", name:"Magikarp"}, {id:"0130", name:"Gyarados"},
+            {id:"0688", name:"Binacle"}, {id:"0689", name:"Barbaracle"}, {id:"0120", name:"Staryu"},
+            {id:"0121", name:"Starmie"}, {id:"0669", name:"Flabébé"}, {id:"0670", name:"Floette"},
+            {id:"0671", name:"Florges"}, {id:"0672", name:"Skiddo"}, {id:"0673", name:"Gogoat"},
+            {id:"0677", name:"Espurr"}, {id:"0678", name:"Meowstic"}, {id:"0667", name:"Litleo"},
+            {id:"0668", name:"Pyroar"}, {id:"0674", name:"Pancham"}, {id:"0675", name:"Pangoro"},
+            {id:"0568", name:"Trubbish"}, {id:"0569", name:"Garbodor"}, {id:"0702", name:"Dedenne"},
+            {id:"0172", name:"Pichu"}, {id:"0025", name:"Pikachu"}, {id:"0026", name:"Raichu"},
+            {id:"0173", name:"Cleffa"}, {id:"0035", name:"Clefairy"}, {id:"0036", name:"Clefable"},
+            {id:"0167", name:"Spinarak"}, {id:"0168", name:"Ariados"}, {id:"0023", name:"Ekans"},
+            {id:"0024", name:"Arbok"}, {id:"0063", name:"Abra"}, {id:"0064", name:"Kadabra"},
+            {id:"0065", name:"Alakazam"}, {id:"0092", name:"Gastly"}, {id:"0093", name:"Haunter"},
+            {id:"0094", name:"Gengar"}, {id:"0543", name:"Venipede"}, {id:"0544", name:"Whirlipede"},
+            {id:"0545", name:"Scolipede"}, {id:"0679", name:"Honedge"}, {id:"0680", name:"Doublade"},
+            {id:"0681", name:"Aegislash"}, {id:"0069", name:"Bellsprout"}, {id:"0070", name:"Weepinbell"},
+            {id:"0071", name:"Victreebel"}, {id:"0511", name:"Pansage"}, {id:"0512", name:"Simisage"},
+            {id:"0513", name:"Pansear"}, {id:"0514", name:"Simisear"}, {id:"0515", name:"Panpour"},
+            {id:"0516", name:"Simipour"}, {id:"0307", name:"Meditite"}, {id:"0308", name:"Medicham"},
+            {id:"0309", name:"Electrike"}, {id:"0310", name:"Manectric"}, {id:"0280", name:"Ralts"},
+            {id:"0281", name:"Kirlia"}, {id:"0282", name:"Gardevoir"}, {id:"0475", name:"Gallade"},
+            {id:"0228", name:"Houndour"}, {id:"0229", name:"Houndoom"}, {id:"0333", name:"Swablu"},
+            {id:"0334", name:"Altaria"}, {id:"0531", name:"Audino"}, {id:"0682", name:"Spritzee"},
+            {id:"0683", name:"Aromatisse"}, {id:"0684", name:"Swirlix"}, {id:"0685", name:"Slurpuff"},
+            {id:"0133", name:"Eevee"}, {id:"0134", name:"Vaporeon"}, {id:"0135", name:"Jolteon"},
+            {id:"0136", name:"Flareon"}, {id:"0196", name:"Espeon"}, {id:"0197", name:"Umbreon"},
+            {id:"0470", name:"Leafeon"}, {id:"0471", name:"Glaceon"}, {id:"0700", name:"Sylveon"}
+            // ... (중략) 아래 로직에서 루미오스/하이퍼스페이스 RAW 데이터를 사용합니다.
+        ];
+
+        let data = [];
+
+        function add(id, name, num, type) {
+            const imgId = imageIdMap[name] || id;
+
+            // 1. 기본 폼 추가 (레드 컬러 등 forms에 00이 정의되어 있으면 00은 건너뛰고 forms에서 처리)
+            if (!forms[id] || !forms[id].some(f => f.f === "00")) {
+                data.push({id, imgId, f:"00", name, num, type});
+            }
+
+            // 2. 성별 슬롯
+            if(genders.includes(id)) {
+                data.push({id, imgId, f:"01", name, num, type, gender:"♀"});
+            }
+
+            // 3. 특수 폼 슬롯 (레드 컬러, 영원한 꽃 등)
+            if(forms[id]) {
+                forms[id].forEach(form => {
+                    data.push({id, imgId, f:form.f, name, num, type, s:form.s});
+                });
+            }
+        }
+
+        // 전체 도감 빌드 (기존 RAW 순서 유지하되 이름 매칭 수정)
+        const allNames = ["Chikorita","Bayleef","Meganium","Tepig","Pignite","Emboar","Totodile","Croconaw","Feraligatr","Fletchling","Fletchinder","Talonflame","Bunnelby","Diggersby","Scatterbug","Spewpa","Vivillon","Weedle","Kakuna","Beedrill","Pidgey","Pidgeotto","Pidgeot","Mareep","Flaaffy","Ampharos","Patrat","Watchog","Budew","Roselia","Roserade","Magikarp","Gyarados","Binacle","Barbaracle","Staryu","Starmie","Flabébé","Floette","Florges","Skiddo","Gogoat","Espurr","Meowstic","Litleo","Pyroar","Pancham","Pangoro","Trubbish","Garbodor","Dedenne","Pichu","Pikachu","Raichu","Cleffa","Clefairy","Clefable","Spinarak","Ariados","Ekans","Arbok","Abra","Kadabra","Alakazam","Gastly","Haunter","Gengar","Venipede","Whirlipede","Scolipede","Honedge","Doublade","Aegislash","Bellsprout","Weepinbell","Victreebel","Pansage","Simisage","Pansear","Simisear","Panpour","Simipour","Meditite","Medicham","Electrike","Manectric","Ralts","Kirlia","Gardevoir","Gallade","Houndour","Houndoom","Swablu","Altaria","Audino","Spritzee","Aromatisse","Swirlix","Slurpuff","Eevee","Vaporeon","Jolteon","Flareon","Espeon","Umbreon","Leafeon","Glaceon","Sylveon","Buneary","Lopunny","Shuppet","Banette","Vanillite","Vanillish","Vanilluxe","Numel","Camerupt","Hippopotas","Hippowdon","Drilbur","Excadrill","Sandile","Krokorok","Krookodile","Machop","Machoke","Machamp","Gible","Gabite","Garchomp","Carbink","Sableye","Mawile","Absol","Riolu","Lucario","Slowpoke","Slowbro","Slowking","Carvanha","Sharpedo","Tynamo","Eelektrik","Eelektross","Dratini","Dragonair","Dragonite","Bulbasaur","Ivysaur","Venusaur","Charmander","Charmeleon","Charizard","Squirtle","Wartortle","Blastoise","Stunfisk","Furfrou","Inkay","Malamar","Skrelp","Dragalge","Clauncher","Clawitzer","Goomy","Sliggoo","Goodra","Delibird","Snorunt","Glalie","Froslass","Snover","Abomasnow","Bergmite","Avalugg","Scyther","Scizor","Pinsir","Heracross","Emolga","Hawlucha","Phantump","Trevenant","Scraggy","Scrafty","Noibat","Noivern","Klefki","Litwick","Lampent","Chandelure","Aerodactyl","Tyrunt","Tyrantrum","Amaura","Aurorus","Onix","Steelix","Aron","Lairon","Aggron","Helioptile","Heliolisk","Pumpkaboo","Gourgeist","Larvitar","Pupitar","Tyranitar","Froakie","Frogadier","Greninja","Falinks","Chespin","Quilladin","Chesnaught","Skarmory","Fennekin","Braixen","Delphox","Bagon","Shelgon","Salamence","Kangaskhan","Drampa","Beldum","Metang","Metagross","Xerneas","Yveltal","Zygarde","Diancie","Mewtwo","Mankey","Primeape","Annihilape","Meowth","Persian","Perrserker","Farfetch'd","Sirfetch'd","Cubone","Marowak","Porygon","Porygon2","Porygon-Z","Capsakid","Scovillain","Tinkatink","Tinkatuff","Tinkaton","Cyclizar","Glimmet","Glimmora","Rotom","Greavard","Houndstone","Sandygast","Palossand","Kecleon","Flamigo","Cryogonal","Dondozo","Tatsugiri","Frigibax","Arctibax","Baxcalibur","Gimmighoul","Gholdengo","Qwilfish","Overqwil","Treecko","Grovyle","Sceptile","Torchic","Combusken","Blaziken","Mudkip","Marshtomp","Swampert","Feebas","Milotic","Chingling","Chimecho","Indeedee","Purrloin","Liepard","Munna","Musharna","Throh","Sawk","Yamask","Cofagrigus","Runerigus","Wimpod","Golisopod","Nickit","Thievul","Clobbopus","Grapploct","Mimikyu","Kleavor","Morpeko","Golett","Golurk","Rookidee","Corvisquire","Corviknight","Igglybuff","Jigglypuff","Wigglytuff","Fidough","Dachsbun","Starly","Staravia","Staraptor","Spoink","Grumpig","Squawkabilly","Crabrawler","Crabominable","Nacli","Naclstack","Garganacl","Gulpin","Swalot","Zubat","Golbat","Crobat","Charcadet","Armarouge","Ceruledge","Maschiff","Mabosstiff","Toxel","Toxtricity","Shroodle","Grafaiai","Zangoose","Seviper","Mime Jr.","Mr. Mime","Mr. Rime","Foongus","Amoonguss","Heatran","Volcanion","Cobalion","Terrakion","Virizion","Keldeo","Meloetta","Genesect","Hoopa","Marshadow","Meltan","Melmetal","Darkrai","Latias","Latios","Kyogre","Groudon","Rayquaza","Magearna","Zeraora"];
+        const L_IDS = ["0152","0153","0154","0498","0499","0500","0158","0159","0160","0661","0662","0663","0659","0660","0664","0665","0666","0013","0014","0015","0016","0017","0018","0179","0180","0181","0504","0505","0406","0315","0407","0129","0130","0688","0689","0120","0121","0669","0670","0671","0672","0673","0677","0678","0667","0668","0674","0675","0568","0569","0702","0172","0025","0026","0173","0035","0036","0167","0168","0023","0024","0063","0064","0065","0092","0093","0094","0543","0544","0545","0679","0680","0681","0069","0070","0071","0511","0512","0513","0514","0515","0516","0307","0308","0309","0310","0280","0281","0282","0475","0228","0229","0333","0334","0531","0682","0683","0684","0685","0133","0134","0135","0136","0196","0197","0470","0471","0700","0427","0428","0353","0354","0582","0583","0584","0322","0323","0449","0450","0529","0530","0551","0552","0553","0066","0067","0068","0443","0444","0445","0703","0302","0303","0359","0447","0448","0079","0080","0199","0318","0319","0602","0603","0604","0147","0148","0149","0001","0002","0003","0004","0005","0006","0007","0008","0009","0618","0676","0686","0687","0690","0691","0692","0693","0704","0705","0706","0225","0361","0362","0478","0459","0460","0712","0713","0123","0212","0127","0214","0587","0701","0708","0709","0559","0560","0714","0715","0707","0607","0608","0609","0142","0696","0697","0698","0699","0095","0208","0304","0305","0306","0694","0695","0710","0711","0246","0247","0248","0656","0657","0658","0870","0650","0651","0652","0227","0653","0654","0655","0371","0372","0373","0115","0780","0374","0375","0376","0716","0717","0718","0719","0150"];
+        const H_IDS = ["0056","0057","0979","0052","0053","0863","0083","0865","0104","0105","0137","0233","0474","0951","0952","0957","0958","0959","0967","0969","0970","0479","0971","0972","0769","0770","0352","0973","0615","0977","0978","0996","0997","0998","0999","1000","0211","0904","0252","0253","0254","0255","0256","0257","0258","0259","0260","0349","0350","0433","0358","0876","0509","0510","0517","0518","0538","0539","0562","0563","0867","0767","0768","0827","0828","0852","0853","0778","0900","0877","0622","0623","0821","0822","0823","0174","0039","0040","0926","0927","0396","0397","0398","0325","0326","0931","0739","0740","0932","0933","0934","0316","0317","0041","0042","0169","0935","0936","0937","0942","0943","0848","0849","0944","0945","0335","0336","0439","0122","0866","0590","0591","0485","0721","0638","0639","0640","0647","0648","0649","0720","0802","0808","0809","0491","0380","0381","0382","0383","0384","0801","0807"];
+
+        function build() {
+            L_IDS.forEach((id, i) => add(id, allNames[i], i+1, "L"));
+            H_IDS.forEach((id, i) => add(id, allNames[i+232], i+1, "H"));
+        }
+
+        build();
+
+        const wrapper = document.getElementById('scrollWrapper');
+        const updateCounter = () => {
+            const caught = data.filter(p => localStorage.getItem(`lza_${p.id}_${p.f}`)).length;
+            document.getElementById('slotCounter').innerText = `Caught: ${caught} / ${data.length}`;
+        };
+
+        const boxCount = Math.ceil(data.length / BOX_SIZE);
+        for(let b=0; b<boxCount; b++) {
+            const box = document.createElement('div');
+            box.className = 'box-unit';
+            box.innerHTML = `<div class="box-title">STORAGE BOX ${b+1}</div>`;
+            const grid = document.createElement('div');
+            grid.className = 'grid';
+
+            data.slice(b*BOX_SIZE, (b+1)*BOX_SIZE).forEach(p => {
+                const slot = document.createElement('div');
+                slot.className = 'slot';
+                const key = `lza_${p.id}_${p.f}`;
+                if(localStorage.getItem(key)) slot.classList.add('caught');
+
+                let tagHtml = "";
+                if(p.gender === "♀") tagHtml = `<div class="tag tag-f">♀</div>`;
+                else if(genders.includes(p.id) && p.f === "00") tagHtml = `<div class="tag tag-m">♂</div>`;
+
+                slot.innerHTML = `
+                    ${tagHtml}
+                    <img class="pkmn-img" src="${imgPath}pm${p.imgId}_${p.f}_00_00_1.png" onerror="this.src='https://via.placeholder.com/80/111/00f2ff?text=pm${p.imgId}_${p.f}'">
+                    <div class="info">${p.type}-${p.num} <b>${p.name}</b></div>
+                    <div class="form-name">${p.s || ''}</div>
+                `;
+
+                slot.onclick = () => {
+                    const c = slot.classList.toggle('caught');
+                    c ? localStorage.setItem(key, '1') : localStorage.removeItem(key);
+                    updateCounter();
+                };
+                grid.appendChild(slot);
+            });
+            box.appendChild(grid);
+            wrapper.appendChild(box);
+        }
+        updateCounter();
+    </script>
+</body>
+</html>
